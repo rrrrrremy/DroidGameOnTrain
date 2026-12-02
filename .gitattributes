@@ -1,0 +1,3 @@
+# Keep every text file on LF, including on Windows checkouts, so the
+# bash scripts run and the iOS sync script's patch anchors still match.
+* text=auto eol=lf

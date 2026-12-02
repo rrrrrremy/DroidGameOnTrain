@@ -11,10 +11,20 @@ Browne). Two codebases, one game:
   asserted iOS patches. Never hand-edit the synced files there; change
   `droid-game` and re-run the script.
 
+More than one person works on this repo, from more than one Claude account.
+`HANDOFF.md` is the setup walkthrough for a new collaborator (access,
+Windows setup, running the game in a browser, who ships what). Everything
+Claude needs to know is in this file: there is no other shared memory, so
+put lasting decisions here.
+
 ## Branches and GitHub
 
 - **All work happens on `preserve-current-localhost`.** Commit and push
-  there only. Do not create other branches.
+  there only. Do not create other branches. The one exception: a Claude
+  Code on the web session that is only allowed to push its own `claude/...`
+  branch pushes there and opens a PR, which is then brought into
+  `preserve-current-localhost` with a fast-forward (see Owner's standing
+  rules).
 - **`main` is a mirror** of `preserve-current-localhost`, kept there so the
   GitHub front page shows what is live. `./ship.sh` fast-forwards it after
   every ship. Never commit to `main` directly.
@@ -160,6 +170,55 @@ For device or simulator testing use `./ship.sh test` (see Shipping), not
   once, after the player's first finished daily, never as a cold prompt on
   launch. They go out only while the setting is on and permission is
   granted; turning permission on later in iOS Settings is enough.
+
+## Owner's standing rules
+
+- Release with `./ship.sh` (both), then read `.ship-logs/latest-report.txt`.
+  Firebase lines that start with `i` are progress notes; only lines marked
+  ⚠ and `Error:` lines need attention.
+- Bump the iOS `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` on every
+  ship (see Releasing to the App Store) and say which version and build are
+  ready to archive.
+- Keep the "Droid" wordmark easy to read: it used to misread as "roid".
+  Show any logo, wordmark or icon change as preview images before shipping.
+- Don't press Merge on a pull request on GitHub: a merge commit stops
+  `ship.sh` fast-forwarding `main`. Bring a PR branch into
+  `preserve-current-localhost` with `git merge --ff-only`, ship, then close
+  the PR.
+- Claude never posts publicly or spends money for the game (ads, posts,
+  reviews). It drafts; Remy posts from their own accounts and pays.
+- Ghost Droid mode is hidden from players (commented out in
+  `StartScreen.js`); don't advertise or re-enable it without asking.
+
+## Working from Windows
+
+The iOS build needs a Mac with Xcode, which only Remy has. On Windows,
+change and test the web app, regenerate and test the iOS sources, and leave
+`./ship.sh ios` / `./ship.sh` (both) to Remy. Setup details are in
+`HANDOFF.md`; the parts that matter to Claude:
+
+- Run shell commands in Git Bash. npm needs
+  `npm config set script-shell` pointed at Git's `bash.exe`, or scripts such
+  as `test:ci` (`CI=true react-scripts ...`) fail under cmd.exe.
+- Run the sync as `python tools/sync-from-web.py` with `PYTHONUTF8=1`, or
+  Windows' default cp1252 encoding mangles UTF-8 characters in the source.
+- `.gitattributes` keeps text files on LF; don't commit CRLF line endings.
+- `npm start` and local builds use the **live** Firestore leaderboard. Don't
+  submit test scores from localhost.
+- The daily game is one play a day per browser (local storage). Clear site
+  data or use a private window to replay it.
+- `./ship.sh web` works from Git Bash for someone with Firebase access
+  (`firebase login`); with no `pbcopy` the report is only saved to
+  `.ship-logs/latest-report.txt`. Agree with Remy before shipping so only one
+  person ships at a time, and pull before starting any work.
+
+## Current goal
+
+First 100 iOS downloads on a $50 budget (set November 2026). App Store id
+6801041521 (https://apps.apple.com/app/id6801041521). The plan: fix the
+store page and add in-game sharing, a rating prompt and a Smart App Banner
+first (done in v1.6, build 17), then personal messages, Reddit and Show HN
+posts, then about $50 of Apple Search Ads.
 
 ## Known open items
 
