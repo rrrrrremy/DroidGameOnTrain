@@ -50,7 +50,8 @@ import { shareText } from '../native/share';
 import { maybeAskForReview } from '../native/review';
 import { buildDailyShareText } from '../utils/shareResult';
 import AppStoreLink from './AppStoreLink';
-import { TIMED_MAX_SCORE, timedBaseScore, timedRevealCount } from '../utils/timedScore';
+import { TIMED_MAX_SCORE, timedBaseScore, timedRevealCount, AUTO_REVEAL_SECONDS } from '../utils/timedScore';
+import { clueOrder } from '../utils/clueOrder';
 import { hasSubmittedLeaderboardScore, preloadLeaderboard } from '../utils/leaderboard';
 
 const DAILY_STORAGE_KEY = 'droid_daily_played';
@@ -202,7 +203,7 @@ const DroidGame = () => {
   const [player1Board, setPlayer1Board] = useState(null);
   const [currentPlayer, setCurrentPlayer] = useState(1);
   const [preservedTiles, setPreservedTiles] = useState([]);
-  const [, setStarterPreservedTiles] = useState([]);
+  const [starterPreservedTiles, setStarterPreservedTiles] = useState([]);
   const [letterCounts, setLetterCounts] = useState({});
   const [correctTiles, setCorrectTiles] = useState([]);
   const [selectedLetter, setSelectedLetter] = useState(null);
@@ -552,12 +553,25 @@ const DroidGame = () => {
     return () => clearInterval(id);
   }, [isReadingTime, isPaused, confirmQuit]);
 
+  // The squares the clock reveals, in order: fixed by the board (see
+  // utils/clueOrder.js), the same for everyone playing it.
+  const timedClueSquares = useMemo(
+    () => clueOrder(player1Board, starterPreservedTiles).slice(0, AUTO_REVEAL_SECONDS.length),
+    [player1Board, starterPreservedTiles]
+  );
+
   useEffect(() => {
     if (!isTimedComputerActive) return;
     const revealTarget = timedRevealCountForTime(timerSeconds);
     if (revealTarget <= timedAutoReveals) return;
 
-    revealCorrectLetter({ countAsHint: false });
+    // The clock's clues come in a fixed order per board, so every player of
+    // the same daily sees the same letters. One the player already bought
+    // as a hint is simply not revealed twice.
+    const square = timedClueSquares[timedAutoReveals];
+    if (square && !preservedTiles.some((t) => t.x === square.x && t.y === square.y)) {
+      revealCorrectLetter({ countAsHint: false, square });
+    }
     setTimedAutoReveals((prev) => prev + 1);
   }, [isTimedComputerActive, timerSeconds, timedAutoReveals]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1096,25 +1110,29 @@ const DroidGame = () => {
     resetGame();
   };
 
-  const revealCorrectLetter = ({ countAsHint = true } = {}) => {
+  const revealCorrectLetter = ({ countAsHint = true, square = null } = {}) => {
     if (!player1Board) return;
 
-    const preferredCandidates = [];
-    const fallbackCandidates = [];
-    player1Board.forEach((row, y) =>
-      row.forEach((letter, x) => {
-        if (letter && !preservedTiles.some((t) => t.x === x && t.y === y)) {
-          const candidate = { x, y, letter };
-          if (board[y][x] === letter) fallbackCandidates.push(candidate);
-          else preferredCandidates.push(candidate);
-        }
-      })
-    );
-
-    const candidates = preferredCandidates.length > 0 ? preferredCandidates : fallbackCandidates;
-    if (candidates.length === 0) return;
-
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    let chosen = square;
+    if (!chosen) {
+      // A bought hint picks a letter the player hasn't got right yet, and
+      // keeps clear of the squares the clock will reveal, so it never uses
+      // up one of the day's shared clues.
+      const clockSquares = new Set(timedClueSquares.map((t) => `${t.x},${t.y}`));
+      const tiers = [[], [], [], []];
+      player1Board.forEach((row, y) =>
+        row.forEach((letter, x) => {
+          if (letter && !preservedTiles.some((t) => t.x === x && t.y === y)) {
+            const alreadyRight = board[y][x] === letter;
+            const onClock = clockSquares.has(`${x},${y}`);
+            tiers[(alreadyRight ? 2 : 0) + (onClock ? 1 : 0)].push({ x, y, letter });
+          }
+        })
+      );
+      const candidates = tiers.find((tier) => tier.length > 0);
+      if (!candidates) return;
+      chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    }
     const newBoard = board.map((row) => [...row]);
     newBoard[chosen.y][chosen.x] = chosen.letter;
 
