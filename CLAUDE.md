@@ -152,6 +152,37 @@ For device or simulator testing use `./ship.sh test` (see Shipping), not
   couple of months of `generateDailyBoard` output against the previous
   version before shipping.
 
+## Timed round: clock, clues and scoring
+
+- The daily runs exactly 6 minutes after 6 s of reading time
+  (`utils/timedScore.js`). It starts on 6.0, loses nothing before 1:00,
+  takes the first 0.1 at 1:00, then loses 0.5, 0.9, 1.2, 1.5 and 1.8 over
+  the following minutes (5.4 at 2:00, 4.5, 3.3, 1.8, 0.0 at 6:00, when the
+  round ends). Matthew set this in December 2026.
+- The clock reveals a letter at 1, 2, 3, 4 and 5 minutes. The squares come
+  in a fixed order worked out from the board (`utils/clueOrder.js`), so
+  every player of a day's daily gets the same clues. Like the daily board
+  itself, changing that order changes what players see: don't alter it
+  casually.
+- The daily has no bought hints; "Reveal letter" is Play Human only.
+
+## Results screen, averages and past leaderboards
+
+- A finished daily is saved (`droid_daily_result` in
+  `utils/dailyProgress.js`) so the home button becomes TODAY'S RESULT and
+  reopens it; the leaderboard and rating prompt don't pop up again then.
+- The result screen compares the player's average (all their finished
+  dailies on the device) with all players' submitted scores: last 7 days,
+  last 30 days, all time and today's shape (`utils/playerAverages.js`).
+  Everyone's scores are read in pages of 200 (the rules' list limit) and
+  cached on the device per day; days two or more old are final.
+  Only submitted scores are on the server (Matthew chose not to collect
+  unsubmitted ones, Dec 2026; that would need a privacy policy update).
+- The leaderboard steps back through the last 7 days. A date's shape comes
+  from `dailyShapeFor(date)`, which matches the shape stored with scores.
+- In the result grids, gold marks the letters the player was given (the
+  starting two and the clock's clues).
+
 ## Streak, stats and reminders
 
 - Each daily result (or forfeit) is saved on the device in
@@ -202,6 +233,8 @@ change and test the web app, regenerate and test the iOS sources, and leave
   as `test:ci` (`CI=true react-scripts ...`) fail under cmd.exe.
 - Run the sync as `python tools/sync-from-web.py` with `PYTHONUTF8=1`, or
   Windows' default cp1252 encoding mangles UTF-8 characters in the source.
+  (Before December 2026 the sync also deleted `src/styles/ios.css` on
+  Windows, comparing `\` paths with `/` ones; that is fixed.)
 - `.gitattributes` keeps text files on LF; don't commit CRLF line endings.
 - `npm start` and local builds use the **live** Firestore leaderboard. Don't
   submit test scores from localhost.
