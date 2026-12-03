@@ -2234,58 +2234,46 @@ const DroidGame = () => {
                 </button>
               </div>
 
+              {/* Both grids show the letters the player was given - the two
+                  starting letters and the clock's clues - in yellow, so the
+                  result says which letters were theirs to find. */}
               <div className="result-board">
-                {showingAnswer ? (
-                  <GameBoard
-                    board={player1Board}
-                    onTileClick={() => {}}
-                    preservedTiles={[]}
-                    correctTiles={[]}
-                    incorrectTiles={[]}
-                    selectedLetter={null}
-                    selectedTile={null}
-                    currentPlayer={1}
-                    onDragStart={() => {}}
-                    onDrop={() => {}}
-                    interactive={false}
-                    removedSquares={removedSquares}
-                  />
-                ) : (
-                  <>
-                    <GameBoard
-                      board={board}
-                      onTileClick={() => {}}
-                      preservedTiles={preservedTiles}
-                      correctTiles={correctTiles}
-                      incorrectTiles={incorrectTiles}
-                      selectedLetter={null}
-                      selectedTile={null}
-                      currentPlayer={2}
-                      onDragStart={() => {}}
-                      onDrop={() => {}}
-                      interactive={false}
-                      removedSquares={removedSquares}
-                    />
-                    {/* Every tile is green on a solved board, so the key
-                        only earns its room when something went wrong. */}
-                    {!player2FullValid && (
-                      <div className="legend result-legend">
-                        <div className="legend-item">
-                          <div className="legend-dot correct" />
-                          Correct
-                        </div>
-                        <div className="legend-item">
-                          <div className="legend-dot incorrect" />
-                          Wrong
-                        </div>
-                        <div className="legend-item">
-                          <div className="legend-dot preserved" />
-                          Hint tile
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
+                <GameBoard
+                  board={showingAnswer ? player1Board : board}
+                  onTileClick={() => {}}
+                  preservedTiles={preservedTiles}
+                  correctTiles={showingAnswer ? [] : correctTiles.filter(
+                    (t) => !preservedTiles.some((p) => p.x === t.x && p.y === t.y)
+                  )}
+                  incorrectTiles={showingAnswer ? [] : incorrectTiles}
+                  selectedLetter={null}
+                  selectedTile={null}
+                  currentPlayer={showingAnswer ? 1 : 2}
+                  onDragStart={() => {}}
+                  onDrop={() => {}}
+                  interactive={false}
+                  removedSquares={removedSquares}
+                />
+                <div className="legend result-legend">
+                  {!showingAnswer && (
+                    <div className="legend-item">
+                      <div className="legend-dot correct" />
+                      Correct
+                    </div>
+                  )}
+                  {/* Every placed tile is green on a solved board, so
+                      Wrong only earns its room when something went wrong. */}
+                  {!showingAnswer && !player2FullValid && (
+                    <div className="legend-item">
+                      <div className="legend-dot incorrect" />
+                      Wrong
+                    </div>
+                  )}
+                  <div className="legend-item">
+                    <div className="legend-dot preserved" />
+                    Clue
+                  </div>
+                </div>
               </div>
 
               <div className="result-actions">
