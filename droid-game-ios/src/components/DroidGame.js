@@ -566,8 +566,7 @@ const DroidGame = () => {
     if (revealTarget <= timedAutoReveals) return;
 
     // The clock's clues come in a fixed order per board, so every player of
-    // the same daily sees the same letters. One the player already bought
-    // as a hint is simply not revealed twice.
+    // the same daily sees the same letters.
     const square = timedClueSquares[timedAutoReveals];
     if (square && !preservedTiles.some((t) => t.x === square.x && t.y === square.y)) {
       revealCorrectLetter({ countAsHint: false, square });
@@ -1115,22 +1114,20 @@ const DroidGame = () => {
 
     let chosen = square;
     if (!chosen) {
-      // A bought hint picks a letter the player hasn't got right yet, and
-      // keeps clear of the squares the clock will reveal, so it never uses
-      // up one of the day's shared clues.
-      const clockSquares = new Set(timedClueSquares.map((t) => `${t.x},${t.y}`));
-      const tiers = [[], [], [], []];
+      // "Reveal letter" (Play Human only): a letter the player hasn't got right yet.
+      const preferredCandidates = [];
+      const fallbackCandidates = [];
       player1Board.forEach((row, y) =>
         row.forEach((letter, x) => {
           if (letter && !preservedTiles.some((t) => t.x === x && t.y === y)) {
-            const alreadyRight = board[y][x] === letter;
-            const onClock = clockSquares.has(`${x},${y}`);
-            tiers[(alreadyRight ? 2 : 0) + (onClock ? 1 : 0)].push({ x, y, letter });
+            const candidate = { x, y, letter };
+            if (board[y][x] === letter) fallbackCandidates.push(candidate);
+            else preferredCandidates.push(candidate);
           }
         })
       );
-      const candidates = tiers.find((tier) => tier.length > 0);
-      if (!candidates) return;
+      const candidates = preferredCandidates.length > 0 ? preferredCandidates : fallbackCandidates;
+      if (candidates.length === 0) return;
       chosen = candidates[Math.floor(Math.random() * candidates.length)];
     }
     const newBoard = board.map((row) => [...row]);
