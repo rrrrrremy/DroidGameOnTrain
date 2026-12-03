@@ -2791,6 +2791,44 @@ body {
 
 .result-stat.is-streak dd { color: #fdba74; }
 
+/* You v all players (submitted scores), under the stats row. */
+.result-averages {
+  width: 100%;
+  margin-top: clamp(0.3rem, calc(var(--app-height) * 0.008), 0.55rem);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-averages th,
+.result-averages td {
+  padding: 0.12rem 0.25rem;
+  text-align: center;
+  font-size: 0.8125rem;
+}
+
+.result-averages thead th {
+  color: #a6a8a9;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.result-averages thead th:first-child,
+.result-averages tbody th {
+  text-align: left;
+}
+
+.result-averages tbody th {
+  color: #a6a8a9;
+  font-weight: 700;
+}
+
+.result-averages td {
+  font-weight: 900;
+  font-size: 0.95rem;
+}
+
 /* The game's tile text is sized to the window width; these tiles shrink
    with the height, so their letters follow the tile instead. */
 .result-board .tile {

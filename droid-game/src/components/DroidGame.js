@@ -18,6 +18,7 @@ import { buildDailyBoard } from '../utils/dailyBoardBuilder';
 import { shortDate } from '../utils/dates';
 import { Wordmark } from './TileD';
 import { readHistory, recordDailyResult, computeStats } from '../utils/stats';
+import { fetchEveryoneDays, everyoneAverages, ownLastSevenDays, forgetRecentScores } from '../utils/playerAverages';
 import {
   remindersSupported,
   getReminderSetting,
@@ -1375,6 +1376,35 @@ const DroidGame = () => {
     [history, gameState] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // Everyone's submitted scores, for the "You v All players" averages on
+  // the daily result screen. 'loading' until read, null if the read failed.
+  const [everyoneDays, setEveryoneDays] = useState('loading');
+  useEffect(() => {
+    if (gameState !== 'end' || !dailyMode) return;
+    let cancelled = false;
+    fetchEveryoneDays(todayString())
+      .then((days) => { if (!cancelled) setEveryoneDays(days); })
+      .catch((error) => {
+        console.warn('Could not load everyone\'s averages.', error);
+        if (!cancelled) setEveryoneDays(null);
+      });
+    return () => { cancelled = true; };
+  }, [gameState, dailyMode, dailyScoreSubmitted]);
+
+  const averages = useMemo(() => {
+    const today = todayString();
+    const everyone = everyoneDays && everyoneDays !== 'loading'
+      ? everyoneAverages(everyoneDays, today)
+      : null;
+    return {
+      ownAllTime: stats.averageScore,
+      ownWeek: ownLastSevenDays(history, today),
+      allAllTime: everyone ? everyone.allTime : null,
+      allWeek: everyone ? everyone.lastSevenDays : null,
+      loading: everyoneDays === 'loading',
+    };
+  }, [everyoneDays, history, stats.averageScore]);
+
   // Re-plan the week's reminders whenever today's status or the streak
   // changes, and on opening. dailyPlayed covers a day played before results
   // were being recorded. Reminders are on by default; finishing a daily is
@@ -1499,7 +1529,7 @@ const DroidGame = () => {
           score={gameState === 'end' && dailyMode ? score : 0}
           maxScore={gameState === 'end' && dailyMode ? scoreMax : 0}
           canSubmit={gameState === 'end' && dailyMode && !dailyScoreSubmitted}
-          onSubmitted={() => setDailyScoreSubmitted(true)}
+          onSubmitted={() => { forgetRecentScores(); setDailyScoreSubmitted(true); }}
           onClose={() => setShowLeaderboard(false)}
           onHome={resetGame}
           onBack={gameState === 'end' ? () => setShowLeaderboard(false) : undefined}
@@ -2073,6 +2103,30 @@ const DroidGame = () => {
                       <dd>{stats.averageScore === null ? '–' : stats.averageScore.toFixed(1)}</dd>
                     </div>
                   </dl>
+                )}
+
+                {dailyMode && (
+                  <table className="result-averages" aria-label="Average score, you and all players">
+                    <thead>
+                      <tr>
+                        <th scope="col">Average score</th>
+                        <th scope="col">You</th>
+                        <th scope="col">All players</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        ['Last 7 days', averages.ownWeek, averages.allWeek],
+                        ['All time', averages.ownAllTime, averages.allAllTime],
+                      ].map(([label, own, all]) => (
+                        <tr key={label}>
+                          <th scope="row">{label}</th>
+                          <td>{own === null ? '–' : own.toFixed(1)}</td>
+                          <td>{averages.loading ? '…' : all === null ? '–' : all.toFixed(1)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </section>
 
