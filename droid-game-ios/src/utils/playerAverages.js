@@ -23,6 +23,7 @@ import {
   getDocs,
 } from 'firebase/firestore';
 import { previousDay } from './stats';
+import { dailyShapeFor } from './computerPlayer';
 
 const COLLECTION = 'daily_scores';
 const PAGE_SIZE = 200;
@@ -96,6 +97,24 @@ export const ownLastDays = (history, today, n) => {
 };
 
 export const ownLastSevenDays = (history, today) => ownLastDays(history, today, 7);
+
+/** Everyone's all-time average on the days whose daily used `shape`. */
+export const everyoneShapeAverage = (days, shape) => {
+  let sum = 0;
+  let count = 0;
+  Object.entries(days).forEach(([date, d]) => {
+    if (dailyShapeFor(date) === shape) { sum += d.sum; count += d.count; }
+  });
+  return count ? round1(sum / count) : null;
+};
+
+/** The player's own average on the days whose daily used `shape`. */
+export const ownShapeAverage = (history, shape) => {
+  const scores = Object.entries(history)
+    .filter(([date, r]) => r && !r.forfeit && dailyShapeFor(date) === shape)
+    .map(([, r]) => r.score);
+  return scores.length ? round1(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+};
 
 const readCache = () => {
   try {

@@ -51,3 +51,27 @@ describe('player averages', () => {
     expect(ownLastDays(history, '2026-12-03', 30)).toBe(3.3);
   });
 });
+
+describe('shape averages', () => {
+  const { everyoneShapeAverage, ownShapeAverage } = require('./playerAverages');
+  const { dailyShapeFor } = require('./computerPlayer');
+  // 3 Dec and 9 Dec are six days apart, so they share a shape; 4 Dec doesn't.
+  const shape = dailyShapeFor('2026-12-03');
+
+  it('averages only the days that used the shape', () => {
+    expect(dailyShapeFor('2026-12-09')).toBe(shape);
+    expect(dailyShapeFor('2026-12-04')).not.toBe(shape);
+    const days = addToDays({}, [
+      { date: '2026-12-03', score: 2, maxScore: 6 },
+      { date: '2026-12-09', score: 4, maxScore: 6 },
+      { date: '2026-12-04', score: 6, maxScore: 6 },
+    ]);
+    expect(everyoneShapeAverage(days, shape)).toBe(3);
+    const history = {
+      '2026-12-03': { score: 5, maxScore: 6, seconds: 100, hints: 0, solved: true },
+      '2026-12-04': { score: 1, maxScore: 6, seconds: 100, hints: 0, solved: true },
+    };
+    expect(ownShapeAverage(history, shape)).toBe(5);
+    expect(ownShapeAverage({}, shape)).toBeNull();
+  });
+});

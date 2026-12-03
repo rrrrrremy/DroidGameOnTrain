@@ -18,7 +18,7 @@ import { buildDailyBoard } from '../utils/dailyBoardBuilder';
 import { shortDate } from '../utils/dates';
 import { Wordmark } from './TileD';
 import { readHistory, recordDailyResult, computeStats } from '../utils/stats';
-import { fetchEveryoneDays, everyoneAverages, ownLastDays, forgetRecentScores } from '../utils/playerAverages';
+import { fetchEveryoneDays, everyoneAverages, ownLastDays, forgetRecentScores, everyoneShapeAverage, ownShapeAverage } from '../utils/playerAverages';
 import {
   remindersSupported,
   getReminderSetting,
@@ -1465,9 +1465,13 @@ const DroidGame = () => {
       allAllTime: everyone ? everyone.allTime : null,
       allWeek: everyone ? everyone.lastSevenDays : null,
       allMonth: everyone ? everyone.lastThirtyDays : null,
+      // Today's shape, across every day it has come up.
+      shapeName: BOARD_SHAPES[boardShape]?.name || null,
+      ownShape: ownShapeAverage(history, boardShape),
+      allShape: everyone ? everyoneShapeAverage(everyoneDays, boardShape) : null,
       loading: everyoneDays === 'loading',
     };
-  }, [everyoneDays, history, stats.averageScore]);
+  }, [everyoneDays, history, stats.averageScore, boardShape]);
 
   // Re-plan the week's reminders whenever today's status or the streak
   // changes, and on opening. dailyPlayed covers a day played before results
@@ -2176,6 +2180,9 @@ const DroidGame = () => {
                         ['Last 7 days', averages.ownWeek, averages.allWeek],
                         ['Last 30 days', averages.ownMonth, averages.allMonth],
                         ['All time', averages.ownAllTime, averages.allAllTime],
+                        ...(averages.shapeName
+                          ? [[`${averages.shapeName} days`, averages.ownShape, averages.allShape]]
+                          : []),
                       ].map(([label, own, all]) => (
                         <tr key={label}>
                           <th scope="row">{label}</th>
