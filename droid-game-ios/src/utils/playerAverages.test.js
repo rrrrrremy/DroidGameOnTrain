@@ -1,4 +1,4 @@
-import { addToDays, everyoneAverages, ownLastSevenDays, lastSevenDates } from './playerAverages';
+import { addToDays, everyoneAverages, ownLastSevenDays, ownLastDays, lastSevenDates } from './playerAverages';
 
 jest.mock('../firebase', () => ({ db: {} }));
 
@@ -16,7 +16,10 @@ describe('player averages', () => {
       { date: '2026-12-01', score: 4, maxScore: 6 },
       { date: '2026-12-03', score: 6, maxScore: 6 },
     ]);
-    expect(everyoneAverages(days, '2026-12-03')).toEqual({ allTime: 4, lastSevenDays: 5 });
+    // 1 Nov is more than 30 days before 3 Dec: counted in all time only.
+    expect(everyoneAverages(days, '2026-12-03')).toEqual({ allTime: 4, lastSevenDays: 5, lastThirtyDays: 5 });
+    const withNov20 = addToDays(days, [{ date: '2026-11-20', score: 0, maxScore: 6 }]);
+    expect(everyoneAverages(withNov20, '2026-12-03').lastThirtyDays).toBe(3.3);
   });
 
   it('puts old scores out of another maximum onto the 0-6 scale', () => {
@@ -26,7 +29,7 @@ describe('player averages', () => {
 
   it('ignores malformed entries and reports none as null', () => {
     const days = addToDays({}, [{ date: 'bad', score: 3, maxScore: 6 }, { date: '2026-12-03' }]);
-    expect(everyoneAverages(days, '2026-12-03')).toEqual({ allTime: null, lastSevenDays: null });
+    expect(everyoneAverages(days, '2026-12-03')).toEqual({ allTime: null, lastSevenDays: null, lastThirtyDays: null });
   });
 
   it('adds to existing days without changing them', () => {
@@ -45,5 +48,6 @@ describe('player averages', () => {
     };
     expect(ownLastSevenDays(history, '2026-12-03')).toBe(4.5);
     expect(ownLastSevenDays({}, '2026-12-03')).toBeNull();
+    expect(ownLastDays(history, '2026-12-03', 30)).toBe(3.3);
   });
 });

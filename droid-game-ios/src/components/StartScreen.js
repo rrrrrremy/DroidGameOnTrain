@@ -13,6 +13,8 @@ const StartScreen = ({
   onShowHowToPlay,
   dailyPlayed,
   dailyInProgress = false,
+  // Present once today's daily is finished: reopens its results screen.
+  onShowDailyResult,
   streak = 0,
   onShowSettings,
 }) => {
@@ -67,12 +69,17 @@ const StartScreen = ({
 
           <button
             className="home-play-button"
-            onClick={onStartVsComputer}
-            disabled={dailyPlayed}
+            onClick={dailyPlayed ? onShowDailyResult : onStartVsComputer}
+            disabled={dailyPlayed && !onShowDailyResult}
           >
             {/* An unfinished round is carried on, never restarted, so the
-                button says so rather than promising a fresh start. */}
-            <span>{dailyInProgress ? 'RESUME DROID' : 'PLAY DROID'}</span>
+                button says so rather than promising a fresh start. Once
+                today is done it reopens the result instead. */}
+            <span>
+              {dailyPlayed && onShowDailyResult
+                ? "TODAY'S RESULT"
+                : dailyInProgress ? 'RESUME DROID' : 'PLAY DROID'}
+            </span>
             {dailyPlayed && <small className="home-mode-note">Played today</small>}
             {!dailyPlayed && dailyInProgress && (
               <small className="home-mode-note">Carry on where you left off</small>

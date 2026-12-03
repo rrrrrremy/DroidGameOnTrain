@@ -880,6 +880,12 @@ export const dailyShape = () => {
   return SHAPE_IDS[seed % SHAPE_IDS.length];
 };
 
+/** The daily shape for any YYYY-MM-DD date (same rule as dailyShape). */
+export const dailyShapeFor = (date) => {
+  const [y, m, d] = String(date).split('-').map(Number);
+  return SHAPE_IDS[(y * 10000 + m * 100 + d) % SHAPE_IDS.length];
+};
+
 /** Returns today's date string as YYYY-MM-DD (used for localStorage tracking). */
 export const todayString = () => {
   const d = new Date();

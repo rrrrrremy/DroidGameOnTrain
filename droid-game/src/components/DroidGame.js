@@ -13,12 +13,12 @@ import {
   encodeShareParam,
   decodeShareParam,
 } from '../utils/gameLogic';
-import { saveDailyProgress, readDailyProgress, clearDailyProgress } from '../utils/dailyProgress';
+import { saveDailyProgress, readDailyProgress, clearDailyProgress, saveDailyResult, readDailyResult } from '../utils/dailyProgress';
 import { buildDailyBoard } from '../utils/dailyBoardBuilder';
 import { shortDate } from '../utils/dates';
 import { Wordmark } from './TileD';
 import { readHistory, recordDailyResult, computeStats } from '../utils/stats';
-import { fetchEveryoneDays, everyoneAverages, ownLastSevenDays, forgetRecentScores } from '../utils/playerAverages';
+import { fetchEveryoneDays, everyoneAverages, ownLastDays, forgetRecentScores } from '../utils/playerAverages';
 import {
   remindersSupported,
   getReminderSetting,
@@ -228,6 +228,13 @@ const DroidGame = () => {
   const [dailyInProgress, setDailyInProgress] = useState(
     () => readDailyProgress(todayString()) !== null
   );
+  // Today's finished round can be reopened from the home screen.
+  const [dailyResultSaved, setDailyResultSaved] = useState(
+    () => readDailyResult(todayString()) !== null
+  );
+  // Set while the result screen is a reopened one, so the leaderboard and
+  // the rating prompt don't pop up again as if the round had just ended.
+  const reopenedResultRef = useRef(false);
   // The date the current daily round began on. A round can run past
   // midnight, and its save must stay tied to the puzzle it belongs to.
   const dailyRoundDateRef = useRef(null);
@@ -311,7 +318,7 @@ const DroidGame = () => {
   // round ending rather than on every render of the results screen, so
   // closing it keeps it closed.
   useEffect(() => {
-    if (gameState !== 'end' || !dailyMode) return;
+    if (gameState !== 'end' || !dailyMode || reopenedResultRef.current) return;
     setShowLeaderboard(true);
   }, [gameState, dailyMode]);
 
@@ -804,7 +811,9 @@ const DroidGame = () => {
 
   const handleModeSelect = (mode) => {
     setPendingMode(mode);
-    if (mode === 'daily') {
+    if (mode === 'daily' || mode === 'dailyResult') {
+      // 'dailyResult' reopens today's finished round instead of playing it.
+      const begin = mode === 'dailyResult' ? showSavedDailyResult : startDaily;
       setTimerEnabled(true);
       localStorage.setItem(TIMER_STORAGE_KEY, 'true');
       const prepared = isPreparedDailyGame(preparedDailyGame)
@@ -813,7 +822,7 @@ const DroidGame = () => {
 
       if (prepared) {
         setPreparedDailyGame(prepared);
-        startDaily(prepared.shape, prepared.result);
+        begin(prepared.shape, prepared.result);
         return;
       }
 
@@ -827,7 +836,7 @@ const DroidGame = () => {
         if (ticket !== dailyPrepareTicketRef.current) return;
         setIsPreparingDaily(false);
         if (freshPrepared) {
-          startDaily(freshPrepared.shape, freshPrepared.result);
+          begin(freshPrepared.shape, freshPrepared.result);
         } else {
           setValidationError('Failed to prepare board — please try again.');
           setGameState('start');
@@ -910,7 +919,58 @@ const DroidGame = () => {
     setValidationError(null);
     setGameState('end');
     setSelectedLetter(null);
-    if (dailyMode) markDailySpent();
+    if (dailyMode) {
+      saveDailyResult({
+        date: dailyRoundDateRef.current || todayString(),
+        board,
+        preservedTiles,
+        timerSeconds,
+        letterHintsUsed,
+        wordHintUsed,
+        timedAutoReveals,
+        solved: isFullValid,
+      });
+      setDailyResultSaved(true);
+      markDailySpent();
+    }
+  };
+
+  /** Put today's finished round back on the results screen. The puzzle is
+   *  rebuilt from the daily seed and the saved round laid over it, so the
+   *  score, the board and the Droid's answer are exactly as they were. */
+  const showSavedDailyResult = (shape, result) => {
+    const saved = readDailyResult(todayString());
+    if (!saved) {
+      setDailyResultSaved(false);
+      return;
+    }
+    reopenedResultRef.current = true;
+    handleShapeSelect(shape, 'daily', result);
+    dailyRoundDateRef.current = saved.date;
+    setBoard(saved.board);
+    setPreservedTiles(saved.preservedTiles);
+    setTimerSeconds(saved.timerSeconds);
+    setLetterHintsUsed(saved.letterHintsUsed);
+    setWordHintUsed(saved.wordHintUsed);
+    setTimedAutoReveals(saved.timedAutoReveals);
+    setReadingSecondsLeft(0);
+    finalizingRef.current = true;
+    setPlayer2FullValid(saved.solved);
+    let correct;
+    if (saved.solved) {
+      const seen = new Set();
+      correct = [];
+      getActiveRuns(shape).flat().forEach(({ x, y }) => {
+        const key = `${x},${y}`;
+        if (!seen.has(key)) { seen.add(key); correct.push({ x, y }); }
+      });
+    } else {
+      correct = checkCorrectTiles(saved.board, result.board);
+    }
+    setCorrectTiles(correct);
+    setValidationError(null);
+    setSelectedLetter(null);
+    setGameState('end');
   };
 
   const handleEndTurn = async () => {
@@ -1037,6 +1097,7 @@ const DroidGame = () => {
 
   // Full reset including session
   const resetGame = () => {
+    reopenedResultRef.current = false;
     dailyPrepareTicketRef.current += 1;
     setIsPreparingDaily(false);
     setBoard(emptyBoard());
@@ -1362,6 +1423,7 @@ const DroidGame = () => {
       solved: player2FullValid,
     });
     setHistory(updated);
+    if (reopenedResultRef.current) return;
     // A good moment to ask for a rating; the iOS app decides whether to.
     maybeAskForReview({
       solved: player2FullValid,
@@ -1398,9 +1460,11 @@ const DroidGame = () => {
       : null;
     return {
       ownAllTime: stats.averageScore,
-      ownWeek: ownLastSevenDays(history, today),
+      ownWeek: ownLastDays(history, today, 7),
+      ownMonth: ownLastDays(history, today, 30),
       allAllTime: everyone ? everyone.allTime : null,
       allWeek: everyone ? everyone.lastSevenDays : null,
+      allMonth: everyone ? everyone.lastThirtyDays : null,
       loading: everyoneDays === 'loading',
     };
   }, [everyoneDays, history, stats.averageScore]);
@@ -1552,6 +1616,7 @@ const DroidGame = () => {
           onShowHowToPlay={() => setShowHowToPlay(true)}
           dailyPlayed={dailyPlayed}
           dailyInProgress={dailyInProgress}
+          onShowDailyResult={dailyPlayed && dailyResultSaved ? () => handleModeSelect('dailyResult') : undefined}
           streak={stats.currentStreak}
           onShowSettings={remindersSupported() ? openSettings : undefined}
         />
@@ -2091,16 +2156,8 @@ const DroidGame = () => {
                       <dd><FlameIcon />{stats.currentStreak}</dd>
                     </div>
                     <div className="result-stat">
-                      <dt>Best</dt>
-                      <dd>{stats.bestStreak}</dd>
-                    </div>
-                    <div className="result-stat">
                       <dt>Played</dt>
                       <dd>{stats.played}</dd>
-                    </div>
-                    <div className="result-stat">
-                      <dt>Average</dt>
-                      <dd>{stats.averageScore === null ? '–' : stats.averageScore.toFixed(1)}</dd>
                     </div>
                   </dl>
                 )}
@@ -2117,6 +2174,7 @@ const DroidGame = () => {
                     <tbody>
                       {[
                         ['Last 7 days', averages.ownWeek, averages.allWeek],
+                        ['Last 30 days', averages.ownMonth, averages.allMonth],
                         ['All time', averages.ownAllTime, averages.allAllTime],
                       ].map(([label, own, all]) => (
                         <tr key={label}>

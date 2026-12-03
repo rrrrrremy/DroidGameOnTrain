@@ -53,39 +53,49 @@ export const addToDays = (days, entries) => {
   return next;
 };
 
-/** The 7 dates ending with `today`. */
-export const lastSevenDates = (today) => {
+/** The `n` dates ending with `today`, newest first. */
+export const lastDates = (today, n) => {
   const dates = [today];
-  while (dates.length < 7) dates.push(previousDay(dates[dates.length - 1]));
+  while (dates.length < n) dates.push(previousDay(dates[dates.length - 1]));
   return dates;
 };
 
+/** The 7 dates ending with `today`. */
+export const lastSevenDates = (today) => lastDates(today, 7);
+
 const round1 = (n) => Math.round(n * 10) / 10;
 
-/** Everyone's average, all time and for the 7 days ending `today`. */
+const windowAverage = (days, today, n) => {
+  let sum = 0;
+  let count = 0;
+  lastDates(today, n).forEach((date) => {
+    if (days[date]) { sum += days[date].sum; count += days[date].count; }
+  });
+  return count ? round1(sum / count) : null;
+};
+
+/** Everyone's average: all time, and for the 7 and 30 days ending `today`. */
 export const everyoneAverages = (days, today) => {
   let sum = 0;
   let count = 0;
   Object.values(days).forEach((d) => { sum += d.sum; count += d.count; });
-  let weekSum = 0;
-  let weekCount = 0;
-  lastSevenDates(today).forEach((date) => {
-    if (days[date]) { weekSum += days[date].sum; weekCount += days[date].count; }
-  });
   return {
     allTime: count ? round1(sum / count) : null,
-    lastSevenDays: weekCount ? round1(weekSum / weekCount) : null,
+    lastSevenDays: windowAverage(days, today, 7),
+    lastThirtyDays: windowAverage(days, today, 30),
   };
 };
 
-/** The player's own average for the 7 days ending `today` (finished dailies). */
-export const ownLastSevenDays = (history, today) => {
-  const scores = lastSevenDates(today)
+/** The player's own average for the `n` days ending `today` (finished dailies). */
+export const ownLastDays = (history, today, n) => {
+  const scores = lastDates(today, n)
     .map((date) => history[date])
     .filter((r) => r && !r.forfeit)
     .map((r) => r.score);
   return scores.length ? round1(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
 };
+
+export const ownLastSevenDays = (history, today) => ownLastDays(history, today, 7);
 
 const readCache = () => {
   try {

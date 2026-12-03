@@ -68,3 +68,32 @@ export const clearDailyProgress = () => {
     // Nothing to clear.
   }
 };
+
+/**
+ * Today's finished round, kept so the player can come back to their result
+ * screen after leaving it (going home, closing the app). Like the progress,
+ * only what the player did is stored; the puzzle is rebuilt from the seed.
+ */
+const RESULT_KEY = 'droid_daily_result';
+
+export const saveDailyResult = (result) => {
+  try {
+    localStorage.setItem(RESULT_KEY, JSON.stringify(result));
+  } catch {
+    // Storage full or blocked: the result just can't be reopened later.
+  }
+};
+
+/** The finished round for `date`, or null if there is none to show. */
+export const readDailyResult = (date) => {
+  try {
+    const r = JSON.parse(localStorage.getItem(RESULT_KEY) || 'null');
+    if (!r || r.date !== date) return null;
+    if (!isBoard(r.board) || !isTileList(r.preservedTiles)) return null;
+    if (![r.timerSeconds, r.letterHintsUsed, r.timedAutoReveals].every(isCount)) return null;
+    if (typeof r.wordHintUsed !== 'boolean' || typeof r.solved !== 'boolean') return null;
+    return r;
+  } catch {
+    return null;
+  }
+};
