@@ -27,42 +27,47 @@ const grid = (rows, typeFor) =>
     })
   );
 
-// A real word square — every row AND column spells a word:
-// HEART / EMBER / ABUSE / RESIN / TREND. This is the answer, which the
-// player never sees until the round is over.
-const WORDS = ['HEART', 'EMBER', 'ABUSE', 'RESIN', 'TREND'];
+// The examples use the Greeting shape, so they look like the real board.
+// This is a real Greeting grid: across THANK, ORE, LET; down MARE, HOLD,
+// NETS. It is the answer, which the player never sees until the round is
+// over. '.' marks a square that isn't part of the shape.
+const WORDS = ['..M..', 'THANK', '.ORE.', '.LET.', '.D.S.'];
 
 const GOAL = grid(WORDS, () => 'filled');
 
+// Squares given to the player: the two starting letters (T, E) and, in the
+// later steps, the first clock clue (M).
+const STARTERS = [[0, 1], [2, 3]];
+const CLUE_SQUARE = [2, 0];
+const isAt = (x, y, squares) => squares.some(([sx, sy]) => sx === x && sy === y);
+
 // What you actually start with: two locked letters, everything else empty.
 const START = grid(
-  ['H    ', '     ', '  U  ', '     ', '     '],
+  ['.. ..', 'T    ', '.   .', '. E .', '. . .'],
   (x, y, ch) => (ch !== ' ' ? 'hint' : 'empty')
 );
 
 // Mid-solve: a few letters placed from the pool, the rest still to go.
 const WORKING = grid(
-  ['HEART', '     ', '  U  ', '     ', '     '],
+  ['.. ..', 'THANK', '.   .', '. E .', '. . .'],
   (x, y, ch) => {
     if (ch === ' ') return 'empty';
-    if ((x === 0 && y === 0) || (x === 2 && y === 2)) return 'hint';
-    return 'filled';
+    return isAt(x, y, STARTERS) ? 'hint' : 'filled';
   }
 );
 
 // A minute in: the clock has locked in another correct letter, in gold.
 const CLUE = grid(
-  ['HEART', '     ', '  U  ', '   I ', '     '],
+  ['..M..', 'THANK', '.   .', '. E .', '. . .'],
   (x, y, ch) => {
     if (ch === ' ') return 'empty';
-    if ((x === 0 && y === 0) || (x === 2 && y === 2) || (x === 3 && y === 3)) return 'hint';
-    return 'filled';
+    return isAt(x, y, [...STARTERS, CLUE_SQUARE]) ? 'hint' : 'filled';
   }
 );
 
 // After submitting: every word real, so solved. Gold marks the clues.
 const SOLVED = grid(WORDS, (x, y) =>
-  (x === 0 && y === 0) || (x === 2 && y === 2) || (x === 3 && y === 3) ? 'hint' : 'correct'
+  isAt(x, y, [...STARTERS, CLUE_SQUARE]) ? 'hint' : 'correct'
 );
 
 const HowToPlay = ({ onClose }) => (
