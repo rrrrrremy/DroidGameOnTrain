@@ -78,7 +78,7 @@ def sync_dependencies():
 
     if changed:
         ios_pkg['dependencies'] = dict(sorted(ios_pkg['dependencies'].items()))
-        with open(ios_path, 'w') as f:
+        with open(ios_path, 'w', newline='\n') as f:
             json.dump(ios_pkg, f, indent=2)
             f.write('\n')
     return changed
@@ -106,11 +106,17 @@ def mirror(subdir):
         if os.path.exists(stale):
             os.remove(stale)
 
+    # Paths are compared with '/' separators: on Windows relpath gives '\',
+    # which never matched a nested keep entry such as styles/ios.css, so the
+    # sync deleted it.
+    def is_kept(rel):
+        return any(rel == k or rel.startswith(k + '/') for k in keep)
+
     for dirpath, _, filenames in os.walk(dst_root):
         for fn in filenames:
             full = os.path.join(dirpath, fn)
-            rel = os.path.relpath(full, dst_root)
-            if any(rel == k or rel.startswith(k + os.sep) for k in keep):
+            rel = os.path.relpath(full, dst_root).replace(os.sep, '/')
+            if is_kept(rel):
                 continue
             if not os.path.exists(os.path.join(src_root, rel)):
                 os.remove(full)
@@ -118,8 +124,8 @@ def mirror(subdir):
     for dirpath, _, filenames in os.walk(src_root):
         for fn in filenames:
             full = os.path.join(dirpath, fn)
-            rel = os.path.relpath(full, src_root)
-            if any(rel == k or rel.startswith(k + os.sep) for k in keep):
+            rel = os.path.relpath(full, src_root).replace(os.sep, '/')
+            if is_kept(rel):
                 continue
             if rel in skip:
                 continue
@@ -314,7 +320,8 @@ def main():
               'match the new source, then re-run.')
         sys.exit(1)
 
-    open(path, 'w').write(s)
+    # newline='\n': keep LF on Windows too (see .gitattributes).
+    open(path, 'w', newline='\n').write(s)
     print('Synced src/ and public/ from ../droid-game and re-applied '
           '12 iOS adaptations.')
 

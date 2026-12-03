@@ -50,6 +50,7 @@ import { shareText } from '../native/share';
 import { maybeAskForReview } from '../native/review';
 import { buildDailyShareText } from '../utils/shareResult';
 import AppStoreLink from './AppStoreLink';
+import { TIMED_MAX_SCORE, timedBaseScore, timedRevealCount } from '../utils/timedScore';
 import { hasSubmittedLeaderboardScore, preloadLeaderboard } from '../utils/leaderboard';
 
 const DAILY_STORAGE_KEY = 'droid_daily_played';
@@ -62,9 +63,7 @@ const HINT_PENALTY = { droid: 1.0, cross: 0.9, invader: 0.8, bolt: 0.7 };
 // Per-shape time penalty interval (seconds per 0.1pt deduction after 120s)
 const TIME_INTERVAL = { droid: 10, cross: 12, invader: 15, bolt: 20 };
 
-const TIMED_COMPUTER_MAX_SCORE = 6;
-// Seconds at which a letter is auto-revealed
-const AUTO_REVEAL_SECONDS = [60, 120, 180, 240];
+const TIMED_COMPUTER_MAX_SCORE = TIMED_MAX_SCORE;
 const READING_TIME_SECONDS = 6;
 const GHOST_SCORE_MAX = 6;
 const GHOST_SHIFT_SWAP_MILESTONES = [8, 11, 14];
@@ -95,22 +94,9 @@ const calcTimePenalty = (seconds, shapeId) => {
   return Math.floor(Math.max(0, seconds - 120) / interval) / 10;
 };
 
-const calcTimedComputerBaseScore = (seconds) => {
-  if (seconds < 60) return TIMED_COMPUTER_MAX_SCORE;
-  // 60–120 s: –0.1 every 12 s, first deduction at exactly 60 s
-  // (offset 48 = 60 − 12 puts the first floor-tick at t=60)
-  const d2 = Math.floor((Math.min(seconds, 120) - 48) / 12);
-  // 120–180 s: –0.1 every 6 s
-  const d3 = seconds > 120 ? Math.floor((Math.min(seconds, 180) - 120) / 6) : 0;
-  // 180–240 s: –0.1 every 4 s
-  const d4 = seconds > 180 ? Math.floor((Math.min(seconds, 240) - 180) / 4) : 0;
-  // After 240 s: –0.1 every 3 s
-  const d5 = seconds > 240 ? Math.floor((seconds - 240) / 3) : 0;
-  return Math.max(0, Math.round((TIMED_COMPUTER_MAX_SCORE - (d2 + d3 + d4 + d5) * 0.1) * 10) / 10);
-};
-
-const timedRevealCountForTime = (seconds) =>
-  AUTO_REVEAL_SECONDS.filter((t) => seconds >= t).length;
+// The timed round's clock (score decay and letter reveals) is in utils/timedScore.js.
+const calcTimedComputerBaseScore = timedBaseScore;
+const timedRevealCountForTime = timedRevealCount;
 
 const formatElapsedTime = (seconds = 0) => {
   const safeSeconds = Math.max(0, Math.floor(seconds));
