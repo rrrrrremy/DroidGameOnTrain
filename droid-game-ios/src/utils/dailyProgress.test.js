@@ -62,3 +62,30 @@ describe('daily progress', () => {
     expect(readDailyProgress('2026-09-23')).toBeNull();
   });
 });
+
+describe('saved daily result', () => {
+  const { saveDailyResult, readDailyResult } = require('./dailyProgress');
+  const result = {
+    date: '2026-12-04',
+    board: Array(5).fill(null).map(() => Array(5).fill(null)),
+    preservedTiles: [{ x: 0, y: 0, letter: 'A' }],
+    timerSeconds: 200,
+    letterHintsUsed: 0,
+    wordHintUsed: false,
+    timedAutoReveals: 3,
+    solved: true,
+  };
+
+  beforeEach(() => localStorage.clear());
+
+  it('reads back the finished round for the same day only', () => {
+    saveDailyResult(result);
+    expect(readDailyResult('2026-12-04')).toEqual(result);
+    expect(readDailyResult('2026-12-05')).toBeNull();
+  });
+
+  it('rejects a malformed save', () => {
+    saveDailyResult({ ...result, solved: 'yes' });
+    expect(readDailyResult('2026-12-04')).toBeNull();
+  });
+});

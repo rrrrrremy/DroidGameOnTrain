@@ -5,17 +5,33 @@ import {
   hasSubmittedLeaderboardScore,
 } from '../utils/leaderboard';
 import ScoreSubmitForm from './ScoreSubmitForm';
-import { BOARD_SHAPES } from '../utils/computerPlayer';
+import { BOARD_SHAPES, dailyShapeFor } from '../utils/computerPlayer';
+import { lastSevenDates } from '../utils/playerAverages';
+import { shortDate } from '../utils/dates';
+
+// Past leaderboards: today and the 6 days before it.
+const dayLabel = (date, today) => {
+  if (date === today) return 'Today';
+  const [y, m, d] = date.split('-').map(Number);
+  return shortDate(new Date(y, m - 1, d, 12));
+};
 
 const Leaderboard = ({
-  date, shape, score, maxScore, onClose, onHome, canSubmit, onSubmitted,
+  date: today, shape: todayShape, score, maxScore, onClose, onHome, canSubmit, onSubmitted,
   // Where the bottom button goes. It is the menu when the player opened the
   // board themselves, and back to the results screen when the board opened
   // itself over one - otherwise finishing a round and dismissing the board
   // would skip past the answer without ever showing it.
   onBack, backLabel = '← Back to Menu',
 }) => {
-  const [submitted, setSubmitted] = useState(() => hasSubmittedLeaderboardScore(date));
+  // The day on show. Opens on today; the arrows step back up to 6 days.
+  const [date, setDate] = useState(today);
+  useEffect(() => { setDate(today); }, [today]);
+  const days = lastSevenDates(today);
+  const dayIndex = Math.max(0, days.indexOf(date));
+  const isToday = date === today;
+  const shape = isToday ? todayShape : dailyShapeFor(date);
+  const [submitted, setSubmitted] = useState(() => hasSubmittedLeaderboardScore(today));
   const [ownEntryId, setOwnEntryId] = useState(null);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -25,6 +41,10 @@ const Leaderboard = ({
   const shapeName = BOARD_SHAPES[shape]?.name || 'Droid';
 
   const ownRowRef = useRef(null);
+  // The day whose scores the list should show; a slow read for a day the
+  // player has already stepped away from must not overwrite it.
+  const shownDateRef = useRef(date);
+  shownDateRef.current = date;
 
   // A player posting into a busy day can land far below the fold, so bring
   // their row to them rather than leaving them to hunt for it.
@@ -38,7 +58,9 @@ const Leaderboard = ({
     try {
       if (showSpinner) setLoading(true);
       else setRefreshing(true);
-      const data = await fetchLeaderboard(date);
+      const requested = date;
+      const data = await fetchLeaderboard(requested);
+      if (shownDateRef.current !== requested) return;
       setEntries(data);
     } catch (err) {
       console.error('Leaderboard fetch error:', err);
@@ -50,8 +72,8 @@ const Leaderboard = ({
   };
 
   useEffect(() => {
-    setSubmitted(hasSubmittedLeaderboardScore(date));
-    setOwnEntryId(null);
+    setSubmitted(hasSubmittedLeaderboardScore(today));
+    setEntries([]);
     const cached = getCachedLeaderboard(date);
     if (cached) {
       setEntries(cached);
@@ -94,7 +116,27 @@ const Leaderboard = ({
           </div>
         </div>
 
-        {canSubmit && !submitted && (
+        <div className="leaderboard-day-nav">
+          <button
+            className="leaderboard-day-btn"
+            onClick={() => setDate(days[dayIndex + 1])}
+            disabled={dayIndex >= days.length - 1}
+            aria-label="Previous day's leaderboard"
+          >
+            ‹
+          </button>
+          <span className="leaderboard-day-label">{dayLabel(date, today)}</span>
+          <button
+            className="leaderboard-day-btn"
+            onClick={() => setDate(days[dayIndex - 1])}
+            disabled={dayIndex === 0}
+            aria-label="Next day's leaderboard"
+          >
+            ›
+          </button>
+        </div>
+
+        {isToday && canSubmit && !submitted && (
           <ScoreSubmitForm
             date={date}
             shape={shape}
@@ -105,7 +147,7 @@ const Leaderboard = ({
           />
         )}
 
-        {submitted && (
+        {isToday && submitted && (
           <div className="leaderboard-submitted">Score submitted!</div>
         )}
 
@@ -118,7 +160,7 @@ const Leaderboard = ({
           {loading ? (
             <div className="leaderboard-loading">Loading…</div>
           ) : entries.length === 0 ? (
-            <div className="leaderboard-empty">No scores yet. Be the first!</div>
+            <div className="leaderboard-empty">{isToday ? 'No scores yet. Be the first!' : 'No scores that day.'}</div>
           ) : (
             <div className="leaderboard-list">
               <div className="leaderboard-row leaderboard-row-header">
@@ -144,7 +186,9 @@ const Leaderboard = ({
         </div>
 
         <div className="leaderboard-average-card">
-          {averagePercent === null ? 'Average of scores played to date' : `Average score to date: ${averagePercent}%`}
+          {averagePercent === null
+            ? 'Average of scores played to date'
+            : `Average score ${isToday ? 'to date' : 'that day'}: ${averagePercent}%`}
         </div>
 
         <button className="back-to-menu-btn" onClick={onBack || onHome || onClose}>

@@ -13,11 +13,12 @@ import {
   encodeShareParam,
   decodeShareParam,
 } from '../utils/gameLogic';
-import { saveDailyProgress, readDailyProgress, clearDailyProgress } from '../utils/dailyProgress';
+import { saveDailyProgress, readDailyProgress, clearDailyProgress, saveDailyResult, readDailyResult } from '../utils/dailyProgress';
 import { buildDailyBoard } from '../utils/dailyBoardBuilder';
 import { shortDate } from '../utils/dates';
 import { Wordmark } from './TileD';
 import { readHistory, recordDailyResult, computeStats } from '../utils/stats';
+import { fetchEveryoneDays, everyoneAverages, ownLastDays, forgetRecentScores, everyoneShapeAverage, ownShapeAverage } from '../utils/playerAverages';
 import {
   remindersSupported,
   getReminderSetting,
@@ -46,6 +47,12 @@ import {
   resultFeedback,
 } from '../native/ios';
 import HowToPlay from './HowToPlay';
+import { shareText } from '../native/share';
+import { maybeAskForReview } from '../native/review';
+import { buildDailyShareText } from '../utils/shareResult';
+import AppStoreLink from './AppStoreLink';
+import { TIMED_MAX_SCORE, timedBaseScore, timedRevealCount, AUTO_REVEAL_SECONDS } from '../utils/timedScore';
+import { clueOrder } from '../utils/clueOrder';
 import { hasSubmittedLeaderboardScore, preloadLeaderboard } from '../utils/leaderboard';
 
 const DAILY_STORAGE_KEY = 'droid_daily_played';
@@ -58,9 +65,7 @@ const HINT_PENALTY = { droid: 1.0, cross: 0.9, invader: 0.8, bolt: 0.7 };
 // Per-shape time penalty interval (seconds per 0.1pt deduction after 120s)
 const TIME_INTERVAL = { droid: 10, cross: 12, invader: 15, bolt: 20 };
 
-const TIMED_COMPUTER_MAX_SCORE = 6;
-// Seconds at which a letter is auto-revealed
-const AUTO_REVEAL_SECONDS = [60, 120, 180, 240];
+const TIMED_COMPUTER_MAX_SCORE = TIMED_MAX_SCORE;
 const READING_TIME_SECONDS = 6;
 const GHOST_SCORE_MAX = 6;
 const GHOST_SHIFT_SWAP_MILESTONES = [8, 11, 14];
@@ -91,22 +96,9 @@ const calcTimePenalty = (seconds, shapeId) => {
   return Math.floor(Math.max(0, seconds - 120) / interval) / 10;
 };
 
-const calcTimedComputerBaseScore = (seconds) => {
-  if (seconds < 60) return TIMED_COMPUTER_MAX_SCORE;
-  // 60–120 s: –0.1 every 12 s, first deduction at exactly 60 s
-  // (offset 48 = 60 − 12 puts the first floor-tick at t=60)
-  const d2 = Math.floor((Math.min(seconds, 120) - 48) / 12);
-  // 120–180 s: –0.1 every 6 s
-  const d3 = seconds > 120 ? Math.floor((Math.min(seconds, 180) - 120) / 6) : 0;
-  // 180–240 s: –0.1 every 4 s
-  const d4 = seconds > 180 ? Math.floor((Math.min(seconds, 240) - 180) / 4) : 0;
-  // After 240 s: –0.1 every 3 s
-  const d5 = seconds > 240 ? Math.floor((seconds - 240) / 3) : 0;
-  return Math.max(0, Math.round((TIMED_COMPUTER_MAX_SCORE - (d2 + d3 + d4 + d5) * 0.1) * 10) / 10);
-};
-
-const timedRevealCountForTime = (seconds) =>
-  AUTO_REVEAL_SECONDS.filter((t) => seconds >= t).length;
+// The timed round's clock (score decay and letter reveals) is in utils/timedScore.js.
+const calcTimedComputerBaseScore = timedBaseScore;
+const timedRevealCountForTime = timedRevealCount;
 
 const formatElapsedTime = (seconds = 0) => {
   const safeSeconds = Math.max(0, Math.floor(seconds));
@@ -176,6 +168,28 @@ const NativeShareButton = ({ url, title = 'Droid Challenge', text = 'Can you bea
   );
 };
 
+/**
+ * Shares today's result as a spoiler-free grid. Says "Copied" for a moment
+ * where the browser has no share sheet and the text went to the clipboard.
+ */
+const ShareResultButton = ({ getText }) => {
+  const [note, setNote] = useState(null);
+
+  const handleShare = async () => {
+    const outcome = await shareText(getText());
+    if (outcome === 'copied') {
+      setNote('Copied - paste it anywhere');
+      setTimeout(() => setNote(null), 2500);
+    }
+  };
+
+  return (
+    <button className="home-play-button result-primary result-share" onClick={handleShare}>
+      <span>{note || 'Share result'}</span>
+    </button>
+  );
+};
+
 /** Order letters for ghost mode: vowels first (alphabetical), then consonants (alphabetical). */
 const VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
 const ghostLetterOrder = (letters) => {
@@ -190,7 +204,7 @@ const DroidGame = () => {
   const [player1Board, setPlayer1Board] = useState(null);
   const [currentPlayer, setCurrentPlayer] = useState(1);
   const [preservedTiles, setPreservedTiles] = useState([]);
-  const [, setStarterPreservedTiles] = useState([]);
+  const [starterPreservedTiles, setStarterPreservedTiles] = useState([]);
   const [letterCounts, setLetterCounts] = useState({});
   const [correctTiles, setCorrectTiles] = useState([]);
   const [selectedLetter, setSelectedLetter] = useState(null);
@@ -212,6 +226,13 @@ const DroidGame = () => {
   const [dailyInProgress, setDailyInProgress] = useState(
     () => readDailyProgress(todayString()) !== null
   );
+  // Today's finished round can be reopened from the home screen.
+  const [dailyResultSaved, setDailyResultSaved] = useState(
+    () => readDailyResult(todayString()) !== null
+  );
+  // Set while the result screen is a reopened one, so the leaderboard and
+  // the rating prompt don't pop up again as if the round had just ended.
+  const reopenedResultRef = useRef(false);
   // The date the current daily round began on. A round can run past
   // midnight, and its save must stay tied to the puzzle it belongs to.
   const dailyRoundDateRef = useRef(null);
@@ -295,7 +316,7 @@ const DroidGame = () => {
   // round ending rather than on every render of the results screen, so
   // closing it keeps it closed.
   useEffect(() => {
-    if (gameState !== 'end' || !dailyMode) return;
+    if (gameState !== 'end' || !dailyMode || reopenedResultRef.current) return;
     setShowLeaderboard(true);
   }, [gameState, dailyMode]);
 
@@ -540,12 +561,24 @@ const DroidGame = () => {
     return () => clearInterval(id);
   }, [isReadingTime, isPaused, confirmQuit]);
 
+  // The squares the clock reveals, in order: fixed by the board (see
+  // utils/clueOrder.js), the same for everyone playing it.
+  const timedClueSquares = useMemo(
+    () => clueOrder(player1Board, starterPreservedTiles).slice(0, AUTO_REVEAL_SECONDS.length),
+    [player1Board, starterPreservedTiles]
+  );
+
   useEffect(() => {
     if (!isTimedComputerActive) return;
     const revealTarget = timedRevealCountForTime(timerSeconds);
     if (revealTarget <= timedAutoReveals) return;
 
-    revealCorrectLetter({ countAsHint: false });
+    // The clock's clues come in a fixed order per board, so every player of
+    // the same daily sees the same letters.
+    const square = timedClueSquares[timedAutoReveals];
+    if (square && !preservedTiles.some((t) => t.x === square.x && t.y === square.y)) {
+      revealCorrectLetter({ countAsHint: false, square });
+    }
     setTimedAutoReveals((prev) => prev + 1);
   }, [isTimedComputerActive, timerSeconds, timedAutoReveals]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -787,7 +820,9 @@ const DroidGame = () => {
 
   const handleModeSelect = (mode) => {
     setPendingMode(mode);
-    if (mode === 'daily') {
+    if (mode === 'daily' || mode === 'dailyResult') {
+      // 'dailyResult' reopens today's finished round instead of playing it.
+      const begin = mode === 'dailyResult' ? showSavedDailyResult : startDaily;
       setTimerEnabled(true);
       localStorage.setItem(TIMER_STORAGE_KEY, 'true');
       const prepared = isPreparedDailyGame(preparedDailyGame)
@@ -796,7 +831,7 @@ const DroidGame = () => {
 
       if (prepared) {
         setPreparedDailyGame(prepared);
-        startDaily(prepared.shape, prepared.result);
+        begin(prepared.shape, prepared.result);
         return;
       }
 
@@ -810,7 +845,7 @@ const DroidGame = () => {
         if (ticket !== dailyPrepareTicketRef.current) return;
         setIsPreparingDaily(false);
         if (freshPrepared) {
-          startDaily(freshPrepared.shape, freshPrepared.result);
+          begin(freshPrepared.shape, freshPrepared.result);
         } else {
           setValidationError('Failed to prepare board — please try again.');
           setGameState('start');
@@ -894,7 +929,58 @@ const DroidGame = () => {
     setValidationError(null);
     setGameState('end');
     setSelectedLetter(null);
-    if (dailyMode) markDailySpent();
+    if (dailyMode) {
+      saveDailyResult({
+        date: dailyRoundDateRef.current || todayString(),
+        board,
+        preservedTiles,
+        timerSeconds,
+        letterHintsUsed,
+        wordHintUsed,
+        timedAutoReveals,
+        solved: isFullValid,
+      });
+      setDailyResultSaved(true);
+      markDailySpent();
+    }
+  };
+
+  /** Put today's finished round back on the results screen. The puzzle is
+   *  rebuilt from the daily seed and the saved round laid over it, so the
+   *  score, the board and the Droid's answer are exactly as they were. */
+  const showSavedDailyResult = (shape, result) => {
+    const saved = readDailyResult(todayString());
+    if (!saved) {
+      setDailyResultSaved(false);
+      return;
+    }
+    reopenedResultRef.current = true;
+    handleShapeSelect(shape, 'daily', result);
+    dailyRoundDateRef.current = saved.date;
+    setBoard(saved.board);
+    setPreservedTiles(saved.preservedTiles);
+    setTimerSeconds(saved.timerSeconds);
+    setLetterHintsUsed(saved.letterHintsUsed);
+    setWordHintUsed(saved.wordHintUsed);
+    setTimedAutoReveals(saved.timedAutoReveals);
+    setReadingSecondsLeft(0);
+    finalizingRef.current = true;
+    setPlayer2FullValid(saved.solved);
+    let correct;
+    if (saved.solved) {
+      const seen = new Set();
+      correct = [];
+      getActiveRuns(shape).flat().forEach(({ x, y }) => {
+        const key = `${x},${y}`;
+        if (!seen.has(key)) { seen.add(key); correct.push({ x, y }); }
+      });
+    } else {
+      correct = checkCorrectTiles(saved.board, result.board);
+    }
+    setCorrectTiles(correct);
+    setValidationError(null);
+    setSelectedLetter(null);
+    setGameState('end');
   };
 
   const handleEndTurn = async () => {
@@ -1025,6 +1111,7 @@ const DroidGame = () => {
 
   // Full reset including session
   const resetGame = () => {
+    reopenedResultRef.current = false;
     dailyPrepareTicketRef.current += 1;
     setIsPreparingDaily(false);
     setBoard(emptyBoard());
@@ -1084,25 +1171,27 @@ const DroidGame = () => {
     resetGame();
   };
 
-  const revealCorrectLetter = ({ countAsHint = true } = {}) => {
+  const revealCorrectLetter = ({ countAsHint = true, square = null } = {}) => {
     if (!player1Board) return;
 
-    const preferredCandidates = [];
-    const fallbackCandidates = [];
-    player1Board.forEach((row, y) =>
-      row.forEach((letter, x) => {
-        if (letter && !preservedTiles.some((t) => t.x === x && t.y === y)) {
-          const candidate = { x, y, letter };
-          if (board[y][x] === letter) fallbackCandidates.push(candidate);
-          else preferredCandidates.push(candidate);
-        }
-      })
-    );
-
-    const candidates = preferredCandidates.length > 0 ? preferredCandidates : fallbackCandidates;
-    if (candidates.length === 0) return;
-
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    let chosen = square;
+    if (!chosen) {
+      // "Reveal letter" (Play Human only): a letter the player hasn't got right yet.
+      const preferredCandidates = [];
+      const fallbackCandidates = [];
+      player1Board.forEach((row, y) =>
+        row.forEach((letter, x) => {
+          if (letter && !preservedTiles.some((t) => t.x === x && t.y === y)) {
+            const candidate = { x, y, letter };
+            if (board[y][x] === letter) fallbackCandidates.push(candidate);
+            else preferredCandidates.push(candidate);
+          }
+        })
+      );
+      const candidates = preferredCandidates.length > 0 ? preferredCandidates : fallbackCandidates;
+      if (candidates.length === 0) return;
+      chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    }
     const newBoard = board.map((row) => [...row]);
     newBoard[chosen.y][chosen.x] = chosen.letter;
 
@@ -1340,14 +1429,21 @@ const DroidGame = () => {
   // result, when the score is final. Recording ignores a day already saved.
   useEffect(() => {
     if (gameState !== 'end' || !dailyMode || !dailyRoundDateRef.current) return;
-    setHistory(recordDailyResult(dailyRoundDateRef.current, {
+    const updated = recordDailyResult(dailyRoundDateRef.current, {
       score,
       maxScore: scoreMax,
       seconds: timerSeconds,
       hints: letterHintsUsed,
       wordHint: wordHintUsed,
       solved: player2FullValid,
-    }));
+    });
+    setHistory(updated);
+    if (reopenedResultRef.current) return;
+    // A good moment to ask for a rating; the iOS app decides whether to.
+    maybeAskForReview({
+      solved: player2FullValid,
+      played: computeStats(updated, todayString()).played,
+    });
   }, [gameState, dailyMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // gameState is a dependency so the day rolls over when the player comes
@@ -1356,6 +1452,41 @@ const DroidGame = () => {
     () => computeStats(history, todayString()),
     [history, gameState] // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // Everyone's submitted scores, for the "You v All players" averages on
+  // the daily result screen. 'loading' until read, null if the read failed.
+  const [everyoneDays, setEveryoneDays] = useState('loading');
+  useEffect(() => {
+    if (gameState !== 'end' || !dailyMode) return;
+    let cancelled = false;
+    fetchEveryoneDays(todayString())
+      .then((days) => { if (!cancelled) setEveryoneDays(days); })
+      .catch((error) => {
+        console.warn('Could not load everyone\'s averages.', error);
+        if (!cancelled) setEveryoneDays(null);
+      });
+    return () => { cancelled = true; };
+  }, [gameState, dailyMode, dailyScoreSubmitted]);
+
+  const averages = useMemo(() => {
+    const today = todayString();
+    const everyone = everyoneDays && everyoneDays !== 'loading'
+      ? everyoneAverages(everyoneDays, today)
+      : null;
+    return {
+      ownAllTime: stats.averageScore,
+      ownWeek: ownLastDays(history, today, 7),
+      ownMonth: ownLastDays(history, today, 30),
+      allAllTime: everyone ? everyone.allTime : null,
+      allWeek: everyone ? everyone.lastSevenDays : null,
+      allMonth: everyone ? everyone.lastThirtyDays : null,
+      // Today's shape, across every day it has come up.
+      shapeName: BOARD_SHAPES[boardShape]?.name || null,
+      ownShape: ownShapeAverage(history, boardShape),
+      allShape: everyone ? everyoneShapeAverage(everyoneDays, boardShape) : null,
+      loading: everyoneDays === 'loading',
+    };
+  }, [everyoneDays, history, stats.averageScore, boardShape]);
 
   // Re-plan the week's reminders whenever today's status or the streak
   // changes, and on opening. dailyPlayed covers a day played before results
@@ -1481,7 +1612,7 @@ const DroidGame = () => {
           score={gameState === 'end' && dailyMode ? score : 0}
           maxScore={gameState === 'end' && dailyMode ? scoreMax : 0}
           canSubmit={gameState === 'end' && dailyMode && !dailyScoreSubmitted}
-          onSubmitted={() => setDailyScoreSubmitted(true)}
+          onSubmitted={() => { forgetRecentScores(); setDailyScoreSubmitted(true); }}
           onClose={() => setShowLeaderboard(false)}
           onHome={resetGame}
           onBack={gameState === 'end' ? () => setShowLeaderboard(false) : undefined}
@@ -1504,6 +1635,7 @@ const DroidGame = () => {
           onShowHowToPlay={() => setShowHowToPlay(true)}
           dailyPlayed={dailyPlayed}
           dailyInProgress={dailyInProgress}
+          onShowDailyResult={dailyPlayed && dailyResultSaved ? () => handleModeSelect('dailyResult') : undefined}
           streak={stats.currentStreak}
           onShowSettings={remindersSupported() ? openSettings : undefined}
         />
@@ -2043,18 +2175,38 @@ const DroidGame = () => {
                       <dd><FlameIcon />{stats.currentStreak}</dd>
                     </div>
                     <div className="result-stat">
-                      <dt>Best</dt>
-                      <dd>{stats.bestStreak}</dd>
-                    </div>
-                    <div className="result-stat">
                       <dt>Played</dt>
                       <dd>{stats.played}</dd>
                     </div>
-                    <div className="result-stat">
-                      <dt>Average</dt>
-                      <dd>{stats.averageScore === null ? '–' : stats.averageScore.toFixed(1)}</dd>
-                    </div>
                   </dl>
+                )}
+
+                {dailyMode && (
+                  <table className="result-averages" aria-label="Average score, you and all players">
+                    <thead>
+                      <tr>
+                        <th scope="col">Average score</th>
+                        <th scope="col">You</th>
+                        <th scope="col">All players</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        ['Last 7 days', averages.ownWeek, averages.allWeek],
+                        ['Last 30 days', averages.ownMonth, averages.allMonth],
+                        ['All time', averages.ownAllTime, averages.allAllTime],
+                        ...(averages.shapeName
+                          ? [[`${averages.shapeName} days`, averages.ownShape, averages.allShape]]
+                          : []),
+                      ].map(([label, own, all]) => (
+                        <tr key={label}>
+                          <th scope="row">{label}</th>
+                          <td>{own === null ? '–' : own.toFixed(1)}</td>
+                          <td>{averages.loading ? '…' : all === null ? '–' : all.toFixed(1)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </section>
 
@@ -2089,63 +2241,67 @@ const DroidGame = () => {
                 </button>
               </div>
 
+              {/* Both grids show the letters the player was given - the two
+                  starting letters and the clock's clues - in yellow, so the
+                  result says which letters were theirs to find. */}
               <div className="result-board">
-                {showingAnswer ? (
-                  <GameBoard
-                    board={player1Board}
-                    onTileClick={() => {}}
-                    preservedTiles={[]}
-                    correctTiles={[]}
-                    incorrectTiles={[]}
-                    selectedLetter={null}
-                    selectedTile={null}
-                    currentPlayer={1}
-                    onDragStart={() => {}}
-                    onDrop={() => {}}
-                    interactive={false}
-                    removedSquares={removedSquares}
-                  />
-                ) : (
-                  <>
-                    <GameBoard
-                      board={board}
-                      onTileClick={() => {}}
-                      preservedTiles={preservedTiles}
-                      correctTiles={correctTiles}
-                      incorrectTiles={incorrectTiles}
-                      selectedLetter={null}
-                      selectedTile={null}
-                      currentPlayer={2}
-                      onDragStart={() => {}}
-                      onDrop={() => {}}
-                      interactive={false}
-                      removedSquares={removedSquares}
-                    />
-                    {/* Every tile is green on a solved board, so the key
-                        only earns its room when something went wrong. */}
-                    {!player2FullValid && (
-                      <div className="legend result-legend">
-                        <div className="legend-item">
-                          <div className="legend-dot correct" />
-                          Correct
-                        </div>
-                        <div className="legend-item">
-                          <div className="legend-dot incorrect" />
-                          Wrong
-                        </div>
-                        <div className="legend-item">
-                          <div className="legend-dot preserved" />
-                          Hint tile
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
+                <GameBoard
+                  board={showingAnswer ? player1Board : board}
+                  onTileClick={() => {}}
+                  preservedTiles={preservedTiles}
+                  correctTiles={showingAnswer ? [] : correctTiles.filter(
+                    (t) => !preservedTiles.some((p) => p.x === t.x && p.y === t.y)
+                  )}
+                  incorrectTiles={showingAnswer ? [] : incorrectTiles}
+                  selectedLetter={null}
+                  selectedTile={null}
+                  currentPlayer={showingAnswer ? 1 : 2}
+                  onDragStart={() => {}}
+                  onDrop={() => {}}
+                  interactive={false}
+                  removedSquares={removedSquares}
+                />
+                <div className="legend result-legend">
+                  {!showingAnswer && (
+                    <div className="legend-item">
+                      <div className="legend-dot correct" />
+                      Correct
+                    </div>
+                  )}
+                  {/* Every placed tile is green on a solved board, so
+                      Wrong only earns its room when something went wrong. */}
+                  {!showingAnswer && !player2FullValid && (
+                    <div className="legend-item">
+                      <div className="legend-dot incorrect" />
+                      Wrong
+                    </div>
+                  )}
+                  <div className="legend-item">
+                    <div className="legend-dot preserved" />
+                    Clue
+                  </div>
+                </div>
               </div>
 
               <div className="result-actions">
                 {dailyMode && (
-                  <button className="home-play-button result-primary" onClick={() => setShowLeaderboard(true)}>
+                  <ShareResultButton
+                    getText={() => buildDailyShareText({
+                      dateLabel: shortDate(),
+                      shapeName,
+                      removed: removedSquares,
+                      preservedTiles,
+                      correctTiles,
+                      solved: player2FullValid,
+                      scoreLabel: isTimedComputerScoring ? `${score.toFixed(1)}/${scoreMax}` : `${scorePercent}%`,
+                      time: timerEnabled ? formatElapsedTime(timerSeconds) : null,
+                      hints: letterHintsUsed + (wordHintUsed ? 1 : 0),
+                      streak: stats.currentStreak,
+                    })}
+                  />
+                )}
+                {dailyMode && (
+                  <button className="home-leaderboard-btn" onClick={() => setShowLeaderboard(true)}>
                     <TrophyIcon />
                     <span>Daily Leaderboard</span>
                   </button>
@@ -2156,6 +2312,7 @@ const DroidGame = () => {
                 >
                   Back to menu
                 </button>
+                {dailyMode && <AppStoreLink />}
               </div>
             </div>
           </div>
