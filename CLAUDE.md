@@ -94,6 +94,10 @@ For device or simulator testing use `./ship.sh test` (see Shipping), not
   `overrides` in both `package.json` files, because even current
   Firestore pins `~1.9` (it is server-side only and not in the app bundle).
   Drop the override once Firestore depends on a fixed version.
+  `websocket-driver` is overridden to `^0.8.3` the same way (Dec 2026):
+  firebase -> `@firebase/database` -> `faye-websocket` 0.11.4 pulled a
+  vulnerable 0.7.5 into the bundle. Drop it once Firebase depends on a
+  fixed version.
   `react-scripts` is a devDependency in both projects, so the audit covers
   only what ships.
 - `index.html` is served `no-cache` and `/static/**` as immutable, so a
